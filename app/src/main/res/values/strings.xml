@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Jarvis Home</string>
+    <string name="tv_ip_hint">TV\'s IP address, e.g. 192.168.1.42</string>
+    <string name="tv_mac_hint">TV\'s MAC address (optional, for waking it from fully off)</string>
+    <string name="save">Save</string>
+    <string name="tap_and_speak">Tap the mic and speak</string>
+    <string name="listening">Listening…</string>
+    <string name="not_connected">Not connected to the TV yet</string>
+</resources>

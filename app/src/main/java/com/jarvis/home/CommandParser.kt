@@ -1,0 +1,63 @@
+package com.jarvis.home
+
+/** What a sentence should make the TV do. */
+sealed class TvCommand {
+    object TurnOn : TvCommand()
+    object TurnOff : TvCommand()
+    object GoHome : TvCommand()
+    data class OpenApp(val appKey: String, val label: String) : TvCommand()
+}
+
+/**
+ * Turns one spoken sentence into a [TvCommand], in English or Bahasa
+ * Indonesia (so both you and your dad can just talk normally). Unknown
+ * sentences return null rather than guessing.
+ */
+object CommandParser {
+
+    private val turnOnWords = listOf(
+        "turn on", "switch on", "wake up", "power on",
+        "nyalakan", "hidupkan", "nyalain", "hidupin",
+    )
+    private val turnOffWords = listOf(
+        "turn off", "switch off", "go to sleep", "power off", "sleep",
+        "matikan", "matiin",
+    )
+    private val homeWords = listOf("go home", "home screen", "ke beranda", "ke home")
+
+    private val apps = listOf(
+        Triple("netflix", "Netflix", listOf("netflix", "netflik", "netfliks")),
+        Triple("youtube", "YouTube", listOf("youtube", "yutub", "you tube")),
+        Triple("disneyplus", "Disney Plus",
+            listOf("disney plus", "disney+", "disneyplus", "disni plus")),
+        Triple("primevideo", "Prime Video",
+            listOf("prime video", "amazon prime", "prime", "amazon")),
+    )
+    private val openWords = listOf(
+        "open", "launch", "go to", "start", "play",
+        "buka", "putar", "nonton",
+    )
+
+    fun parse(rawText: String): TvCommand? {
+        val text = rawText.lowercase().trim()
+        if (text.isEmpty()) return null
+
+        for (app in apps) {
+            val (key, label, aliases) = app
+            val mentionsApp = aliases.any { text.contains(it) }
+            if (mentionsApp) {
+                // "open netflix," "nonton youtube," or just "netflix" on its
+                // own (it's pretty clear what you mean either way)
+                val looksLikeOpen = openWords.any { text.contains(it) } ||
+                    text.split(" ").size <= 3
+                if (looksLikeOpen) return TvCommand.OpenApp(key, label)
+            }
+        }
+
+        if (turnOffWords.any { text.contains(it) }) return TvCommand.TurnOff
+        if (turnOnWords.any { text.contains(it) }) return TvCommand.TurnOn
+        if (homeWords.any { text.contains(it) }) return TvCommand.GoHome
+
+        return null
+    }
+}
