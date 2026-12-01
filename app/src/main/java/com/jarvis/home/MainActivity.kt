@@ -16,6 +16,7 @@ import com.jarvis.home.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
@@ -49,7 +50,21 @@ class MainActivity : AppCompatActivity() {
         binding.powerOnButton.setOnClickListener { runCommand(TvCommand.TurnOn) }
         binding.powerOffButton.setOnClickListener { runCommand(TvCommand.TurnOff) }
 
+        if (showCrashIfAny()) return
         if (currentTv() != null) checkConnection()
+    }
+
+    /** If the app crashed last time it ran, shows what went wrong right on
+     * screen instead of silently reopening as if nothing happened, so it's
+     * something that can be read and fixed rather than guessed at. Returns
+     * true if a crash was shown (so normal startup is skipped this time). */
+    private fun showCrashIfAny(): Boolean {
+        val crashFile = File(filesDir, "last_crash.txt")
+        if (!crashFile.exists()) return false
+        val details = crashFile.readText()
+        crashFile.delete()
+        setStatus("The app crashed last time. Here's why:\n\n$details")
+        return true
     }
 
     private fun currentTv(): TvRemote? {
