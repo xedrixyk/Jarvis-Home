@@ -3,6 +3,9 @@
     <string name="app_name">Jarvis Home</string>
     <string name="tv_ip_hint">TV\'s IP address, e.g. 192.168.1.42 or 192.168.1.42:34403</string>
     <string name="tv_mac_hint">TV\'s MAC address (optional, for waking it from fully off)</string>
+    <string name="tv_pairing_port_hint">Pairing port, from "Pair device with pairing code" on the TV</string>
+    <string name="tv_pairing_code_hint">6-digit pairing code from that same TV screen</string>
+    <string name="pair_button">Pair with TV (one-time only)</string>
     <string name="save">Save</string>
     <string name="tap_and_speak">Tap the mic and speak</string>
     <string name="listening">Listening…</string>

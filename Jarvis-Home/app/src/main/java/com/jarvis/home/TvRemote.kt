@@ -1,6 +1,7 @@
 package com.jarvis.home
 
-import dadb.Dadb
+import android.content.Context
+import io.github.muntashirakon.adb.AdbPairingRequiredException
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -8,12 +9,14 @@ import java.net.InetAddress
 
 /**
  * Talks to the Android TV over your home WiFi, the same way a computer
- * running "adb" would. The TV must have Developer Options > Network
- * debugging turned on, and the very first time this connects, the TV will
- * show a prompt on screen asking you to allow it - tick "always allow from
- * this device" so you only have to do that once.
+ * running "adb" would. This uses the TV's modern "Wireless debugging"
+ * (Developer Options), which needs a one-time pairing (see [pair]) before it
+ * will let this phone connect at all - after that one-time step, normal
+ * connecting and commands (openApp, wakeScreen, etc.) just work.
  */
-class TvRemote(hostInput: String, private val macAddress: String?) {
+class TvRemote(hostInput: String, private val macAddress: String?, context: Context) {
+
+    private val manager = AdbKeyManager.getInstance(context)
 
     /** Newer TVs ("Wireless debugging" instead of the old "Network
      * debugging") show a different port every time it's turned on, so the
@@ -45,14 +48,43 @@ class TvRemote(hostInput: String, private val macAddress: String?) {
         "primevideo" to listOf("com.amazon.avod.thirdpartyclient", "com.amazon.amazonvideo.livingroom"),
     )
 
-    /** Opens a fresh connection, runs one shell command, and closes it again.
-     * A short-lived connection is simpler and more reliable than keeping one
-     * open the whole time the app is running. */
+    /** One-time pairing step. Open the TV's Developer Options > Wireless
+     * debugging > "Pair device with pairing code" screen - it shows its own
+     * IP address, a pairing port (different from the regular connect port),
+     * and a 6-digit code. Enter those here once; after this succeeds, the
+     * TV remembers this phone and regular connecting/commands just work. */
+    @Throws(Exception::class)
+    fun pair(pairHost: String, pairPort: Int, pairingCode: String) {
+        manager.pair(pairHost.trim(), pairPort, pairingCode.trim())
+    }
+
+    /** Makes sure there's a live connection before running a command,
+     * connecting fresh if needed. Throws [AdbPairingRequiredException] if
+     * the TV doesn't recognise this phone yet - meaning [pair] hasn't been
+     * done (or needs to be done again). */
+    @Throws(IOException::class, InterruptedException::class, AdbPairingRequiredException::class)
+    private fun ensureConnected() {
+        if (manager.isConnected) return
+        manager.connect(host, port)
+    }
+
+    /** Runs one shell command on the TV and returns its text output. A
+     * short-lived, single-use stream per command is simpler and more
+     * reliable than keeping one open the whole time the app is running. */
     @Throws(IOException::class)
     private fun shell(command: String): String {
-        Dadb.create(host, port).use { dadb ->
-            val response = dadb.shell(command)
-            return response.output
+        try {
+            ensureConnected()
+            val stream = manager.openStream("shell:$command")
+            return try {
+                stream.openInputStream().bufferedReader().readText()
+            } finally {
+                stream.close()
+            }
+        } catch (error: IOException) {
+            throw error
+        } catch (error: Exception) {
+            throw IOException("Couldn't reach the TV", error)
         }
     }
 

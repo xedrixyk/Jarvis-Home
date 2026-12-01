@@ -61,7 +61,18 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    // Lets the app speak the ADB protocol directly to the TV over WiFi,
-    // the same way Android Studio or the adb command does, no install needed.
-    implementation("dev.mobile:dadb:2.0.0")
+    // Lets the app speak the ADB protocol directly to the TV over WiFi, the
+    // same way Android Studio or the adb command does, no install needed.
+    // Unlike the library this replaced, this one understands modern
+    // "Wireless debugging" (the encrypted pairing flow newer TVs use).
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+
+    // Wireless debugging is TLS-encrypted; Conscrypt guarantees that works
+    // no matter which Android version the phone itself is running.
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+
+    // Used to generate the one-time "identity" (a key pair + certificate)
+    // the TV remembers after pairing, so it trusts this phone from then on.
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.78")
+    implementation("org.bouncycastle:bcpkix-jdk15to18:1.78")
 }
