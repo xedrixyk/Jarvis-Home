@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity() {
         binding.tvMacInput.setText(prefs.getString(PREF_MAC, ""))
 
         binding.saveButton.setOnClickListener { saveSettingsAndCheck() }
+        binding.pairButton.setOnClickListener { onPairTapped() }
         binding.micButton.setOnClickListener { onMicTapped() }
 
         binding.netflixButton.setOnClickListener { runCommand(TvCommand.OpenApp("netflix", "Netflix")) }
@@ -55,7 +56,7 @@ class MainActivity : AppCompatActivity() {
         val ip = binding.tvIpInput.text?.toString()?.trim()
         if (ip.isNullOrEmpty()) return null
         val mac = binding.tvMacInput.text?.toString()?.trim()
-        return TvRemote(ip, mac)
+        return TvRemote(ip, mac, applicationContext)
     }
 
     private fun saveSettingsAndCheck() {
@@ -75,6 +76,34 @@ class MainActivity : AppCompatActivity() {
                 if (reachable) "Connected to the TV, sir."
                 else "Can't reach the TV. If this is the first time, check its screen " +
                     "for an \"Allow debugging\" prompt and accept it, then save again.",
+            )
+        }
+    }
+
+    private fun onPairTapped() {
+        val ip = binding.tvIpInput.text?.toString()?.trim()?.substringBefore(':')
+        val pairPort = binding.pairingPortInput.text?.toString()?.trim()?.toIntOrNull()
+        val code = binding.pairingCodeInput.text?.toString()?.trim()
+        if (ip.isNullOrEmpty()) {
+            setStatus("Put the TV's IP address in the field above first, sir.")
+            return
+        }
+        if (pairPort == null || code.isNullOrEmpty()) {
+            setStatus("Enter the pairing port and the 6-digit code from the TV's screen, sir.")
+            return
+        }
+        setStatus("Pairing…")
+        val mac = binding.tvMacInput.text?.toString()?.trim()
+        val tv = TvRemote(ip, mac, applicationContext)
+        lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { tv.pair(ip, pairPort, code) }
+            }
+            setStatus(
+                outcome.fold(
+                    onSuccess = { "Paired! Now hit Save with the TV's regular IP and port, sir." },
+                    onFailure = { "Pairing failed, sir. Double check the port and code haven't expired - they reset fast." },
+                ),
             )
         }
     }

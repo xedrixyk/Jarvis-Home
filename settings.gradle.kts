@@ -10,6 +10,9 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Hosts the ADB-pairing library (libadb-android), which isn't on
+        // Google's or Maven's own servers.
+        maven { url = uri("https://jitpack.io") }
     }
 }
 
