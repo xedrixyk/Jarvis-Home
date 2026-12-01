@@ -73,6 +73,10 @@ dependencies {
 
     // Used to generate the one-time "identity" (a key pair + certificate)
     // the TV remembers after pairing, so it trusts this phone from then on.
-    implementation("org.bouncycastle:bcprov-jdk15to18:1.78")
-    implementation("org.bouncycastle:bcpkix-jdk15to18:1.78")
+    // This exposes Android's own built-in certificate-building code (which
+    // apps can't normally reach directly) instead of pulling in a separate
+    // crypto library - the crypto library tried first here (Bouncy Castle)
+    // crashed the app because two of its own pieces didn't agree with each
+    // other on this phone.
+    implementation("com.github.MuntashirAkon:sun-security-android:1.0")
 }

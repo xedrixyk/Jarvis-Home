@@ -1,21 +1,22 @@
 package com.jarvis.home
 
 import android.content.Context
+import android.sun.security.x509.AlgorithmId
+import android.sun.security.x509.CertificateAlgorithmId
+import android.sun.security.x509.CertificateExtensions
+import android.sun.security.x509.CertificateIssuerName
+import android.sun.security.x509.CertificateSerialNumber
+import android.sun.security.x509.CertificateSubjectName
+import android.sun.security.x509.CertificateValidity
+import android.sun.security.x509.CertificateVersion
+import android.sun.security.x509.CertificateX509Key
+import android.sun.security.x509.KeyIdentifier
+import android.sun.security.x509.SubjectKeyIdentifierExtension
+import android.sun.security.x509.X500Name
+import android.sun.security.x509.X509CertImpl
+import android.sun.security.x509.X509CertInfo
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
-import org.bouncycastle.asn1.ASN1EncodableVector
-import org.bouncycastle.asn1.ASN1GeneralizedTime
-import org.bouncycastle.asn1.DERSequence
-import org.bouncycastle.asn1.DERTaggedObject
-import org.bouncycastle.asn1.x500.X500Name
-import org.bouncycastle.asn1.x509.Extension
-import org.bouncycastle.asn1.x509.PrivateKeyUsagePeriod
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
-import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
-import org.bouncycastle.operator.ContentSigner
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import java.io.File
-import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.PrivateKey
@@ -40,6 +41,11 @@ import java.util.Random
  * If this file ever gets deleted (app data cleared, app uninstalled), the
  * phone will need to be paired with the TV again, because as far as the TV
  * is concerned, a new identity is a different, unrecognised device.
+ *
+ * The certificate is built with Android's own built-in certificate classes
+ * (via a small helper library that exposes them), not a third-party crypto
+ * library - that third-party library (Bouncy Castle) is what crashed the
+ * app the first time around, because of a conflict between its pieces.
  */
 class AdbKeyManager private constructor(context: Context) : AbsAdbConnectionManager() {
 
@@ -81,22 +87,33 @@ class AdbKeyManager private constructor(context: Context) : AbsAdbConnectionMana
         val publicKey: PublicKey = generated.public
         val privateKey: PrivateKey = generated.private
 
-        val subject = X500Name("CN=Jarvis Home")
+        val algorithmName = "SHA512withRSA"
         val notBefore = Date()
         val notAfter = Date(System.currentTimeMillis() + 86_400_000L)
-        val serialNumber = BigInteger.valueOf((Random().nextInt() and Int.MAX_VALUE).toLong())
+        val x500Name = X500Name("CN=Jarvis Home")
 
-        val builder = JcaX509v3CertificateBuilder(subject, serialNumber, notBefore, notAfter, subject, publicKey)
-        val extUtils = JcaX509ExtensionUtils()
-        builder.addExtension(Extension.subjectKeyIdentifier, false, extUtils.createSubjectKeyIdentifier(publicKey))
+        val extensions = CertificateExtensions()
+        extensions.set(
+            "SubjectKeyIdentifier",
+            SubjectKeyIdentifierExtension(KeyIdentifier(publicKey).identifier),
+        )
 
-        val period = ASN1EncodableVector()
-        period.add(DERTaggedObject(false, 0, ASN1GeneralizedTime(notBefore)))
-        period.add(DERTaggedObject(false, 1, ASN1GeneralizedTime(notAfter)))
-        builder.addExtension(Extension.privateKeyUsagePeriod, false, PrivateKeyUsagePeriod.getInstance(DERSequence(period)))
+        val certInfo = X509CertInfo()
+        certInfo.set(X509CertInfo.VERSION, CertificateVersion(CertificateVersion.V3))
+        certInfo.set(
+            X509CertInfo.SERIAL_NUMBER,
+            CertificateSerialNumber(Random().nextInt() and Int.MAX_VALUE),
+        )
+        certInfo.set(X509CertInfo.ALGORITHM_ID, CertificateAlgorithmId(AlgorithmId.get(algorithmName)))
+        certInfo.set(X509CertInfo.SUBJECT, CertificateSubjectName(x500Name))
+        certInfo.set(X509CertInfo.KEY, CertificateX509Key(publicKey))
+        certInfo.set(X509CertInfo.VALIDITY, CertificateValidity(notBefore, notAfter))
+        certInfo.set(X509CertInfo.ISSUER, CertificateIssuerName(x500Name))
+        certInfo.set(X509CertInfo.EXTENSIONS, extensions)
 
-        val signer: ContentSigner = JcaContentSignerBuilder("SHA512withRSA").build(privateKey)
-        val certificate: Certificate = JcaX509CertificateConverter().getCertificate(builder.build(signer))
+        val certImpl = X509CertImpl(certInfo)
+        certImpl.sign(privateKey, algorithmName)
+        val certificate: Certificate = certImpl
 
         keyFile.writeBytes(privateKey.encoded)
         certFile.writeBytes(certificate.encoded)
