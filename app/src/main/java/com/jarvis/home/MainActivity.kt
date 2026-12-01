@@ -117,7 +117,10 @@ class MainActivity : AppCompatActivity() {
             setStatus(
                 outcome.fold(
                     onSuccess = { "Paired! Now hit Save with the TV's regular IP and port, sir." },
-                    onFailure = { "Pairing failed, sir. Double check the port and code haven't expired - they reset fast." },
+                    onFailure = {
+                        "Pairing failed, sir: ${it.javaClass.simpleName}: ${it.message}\n\n" +
+                            "(Double check the port and code haven't expired - they reset fast.)"
+                    },
                 ),
             )
         }
