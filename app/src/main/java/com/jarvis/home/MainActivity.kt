@@ -41,7 +41,7 @@ class MainActivity : AppCompatActivity() {
     ) { granted ->
         val action = pendingMicAction
         pendingMicAction = null
-        if (granted) action?.invoke() else setStatus("I need the microphone to listen, sir.")
+        if (granted) action?.invoke() else setStatus("I need the microphone to listen, sir.", StatusType.ERROR)
     }
 
     /** Runs [action] right away if the mic permission is already granted,
@@ -81,6 +81,7 @@ class MainActivity : AppCompatActivity() {
             setStatus(
                 "Can't tell which WiFi network this is without location access, sir - " +
                     "you can still pick the TV by hand below.",
+                StatusType.ERROR,
             )
         }
     }
@@ -164,7 +165,7 @@ class MainActivity : AppCompatActivity() {
         if (!crashFile.exists()) return false
         val details = crashFile.readText()
         crashFile.delete()
-        setStatus("The app crashed last time. Here's why:\n\n$details")
+        setStatus("The app crashed last time. Here's why:\n\n$details", StatusType.ERROR)
         return true
     }
 
@@ -178,7 +179,7 @@ class MainActivity : AppCompatActivity() {
     private fun saveSettingsAndCheck() {
         val ip = binding.tvIpInput.text?.toString()?.trim().orEmpty()
         if (ip.isEmpty()) {
-            setStatus("Enter the TV's IP address first, sir.")
+            setStatus("Enter the TV's IP address first, sir.", StatusType.ERROR)
             return
         }
         val mac = binding.tvMacInput.text?.toString()?.trim()
@@ -193,6 +194,7 @@ class MainActivity : AppCompatActivity() {
             setStatus(
                 "Couldn't tell which WiFi network this is, sir - connect to the TV's WiFi " +
                     "first (and allow location access) so it can be told apart from your others.",
+                StatusType.ERROR,
             )
             return
         }
@@ -207,12 +209,12 @@ class MainActivity : AppCompatActivity() {
     private fun forgetSelectedTv() {
         val ssid = selectedProfileSsid
         if (ssid == null) {
-            setStatus("Nothing selected to forget, sir.")
+            setStatus("Nothing selected to forget, sir.", StatusType.ERROR)
             return
         }
         TvProfileStore.remove(this, ssid)
         reloadProfilesIntoSpinner(selectSsid = null)
-        setStatus("Forgot that TV, sir.")
+        setStatus("Forgot that TV, sir.", StatusType.SUCCESS)
     }
 
     /** One-time move for anyone who already had a single TV saved before
@@ -256,7 +258,7 @@ class MainActivity : AppCompatActivity() {
             binding.tvLabelInput.setText("")
             binding.tvIpInput.setText("")
             binding.tvMacInput.setText("")
-            setStatus("Enter the new TV's details and tap Save, sir.")
+            setStatus("Enter the new TV's details and tap Save, sir.", StatusType.IDLE)
         }
     }
 
@@ -273,14 +275,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun checkConnection() {
         val tv = currentTv() ?: return
-        setStatus("Checking…")
+        setStatus("Checking…", StatusType.WORKING)
         lifecycleScope.launch {
             val reachable = withContext(Dispatchers.IO) { tv.isReachable() }
-            setStatus(
-                if (reachable) "Connected to the TV, sir."
-                else "Can't reach the TV. If this is the first time, check its screen " +
-                    "for an \"Allow debugging\" prompt and accept it, then save again.",
-            )
+            if (reachable) {
+                setStatus("Connected to the TV, sir.", StatusType.SUCCESS)
+            } else {
+                setStatus(
+                    "Can't reach the TV. If this is the first time, check its screen " +
+                        "for an \"Allow debugging\" prompt and accept it, then save again.",
+                    StatusType.ERROR,
+                )
+            }
         }
     }
 
@@ -289,28 +295,31 @@ class MainActivity : AppCompatActivity() {
         val pairPort = binding.pairingPortInput.text?.toString()?.trim()?.toIntOrNull()
         val code = binding.pairingCodeInput.text?.toString()?.trim()
         if (ip.isNullOrEmpty()) {
-            setStatus("Put the TV's IP address in the field above first, sir.")
+            setStatus("Put the TV's IP address in the field above first, sir.", StatusType.ERROR)
             return
         }
         if (pairPort == null || code.isNullOrEmpty()) {
-            setStatus("Enter the pairing port and the 6-digit code from the TV's screen, sir.")
+            setStatus("Enter the pairing port and the 6-digit code from the TV's screen, sir.", StatusType.ERROR)
             return
         }
-        setStatus("Pairing…")
+        setStatus("Pairing…", StatusType.WORKING)
         val mac = binding.tvMacInput.text?.toString()?.trim()
         val tv = TvRemote(ip, mac, applicationContext)
         lifecycleScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching { tv.pair(ip, pairPort, code) }
             }
-            setStatus(
-                outcome.fold(
-                    onSuccess = { "Paired! Now hit Save with the TV's regular IP and port, sir." },
-                    onFailure = {
+            outcome.fold(
+                onSuccess = {
+                    setStatus("Paired! Now hit Save with the TV's regular IP and port, sir.", StatusType.SUCCESS)
+                },
+                onFailure = {
+                    setStatus(
                         "Pairing failed, sir: ${it.javaClass.simpleName}: ${it.message}\n\n" +
-                            "(Double check the port and code haven't expired - they reset fast.)"
-                    },
-                ),
+                            "(Double check the port and code haven't expired - they reset fast.)",
+                        StatusType.ERROR,
+                    )
+                },
             )
         }
     }
@@ -325,7 +334,7 @@ class MainActivity : AppCompatActivity() {
      * word loop uses this to pick back up listening for "Jarvis" afterward. */
     private fun startListening(onFinished: (() -> Unit)? = null) {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            setStatus("This phone can't do speech recognition, sir.")
+            setStatus("This phone can't do speech recognition, sir.", StatusType.ERROR)
             onFinished?.invoke()
             return
         }
@@ -340,14 +349,16 @@ class MainActivity : AppCompatActivity() {
         // after.
         var handledAlready = false
         recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { setStatus(getString(R.string.listening)) }
+            override fun onReadyForSpeech(params: Bundle?) {
+                setStatus(getString(R.string.listening), StatusType.WORKING)
+            }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onError(error: Int) {
                 if (!handledAlready) {
-                    setStatus(getString(R.string.tap_and_speak))
+                    setStatus(getString(R.string.tap_and_speak), StatusType.IDLE)
                     onFinished?.invoke()
                 }
             }
@@ -388,7 +399,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startWakeWordListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            setStatus("This phone can't do speech recognition, sir.")
+            setStatus("This phone can't do speech recognition, sir.", StatusType.ERROR)
             return
         }
         wakeWordActive = true
@@ -402,7 +413,7 @@ class MainActivity : AppCompatActivity() {
         activeRecognizer?.destroy()
         activeRecognizer = null
         binding.wakeToggleButton.text = getString(R.string.start_wake_listening)
-        setStatus(getString(R.string.tap_and_speak))
+        setStatus(getString(R.string.tap_and_speak), StatusType.IDLE)
     }
 
     /** One round of continuous listening, just for the word "Jarvis" (see
@@ -415,7 +426,7 @@ class MainActivity : AppCompatActivity() {
         activeRecognizer?.destroy()
         val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
         activeRecognizer = recognizer
-        setStatus(getString(R.string.wake_word_idle))
+        setStatus(getString(R.string.wake_word_idle), StatusType.WORKING)
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
@@ -443,7 +454,7 @@ class MainActivity : AppCompatActivity() {
                         // Just "Jarvis" on its own - listen once for the
                         // actual command, then go back to waiting for the
                         // wake word.
-                        setStatus(getString(R.string.wake_word_heard))
+                        setStatus(getString(R.string.wake_word_heard), StatusType.SUCCESS)
                         startListening { if (wakeWordActive) listenForWakeWord() }
                     }
                 }
@@ -462,7 +473,7 @@ class MainActivity : AppCompatActivity() {
         binding.heardText.text = "“$heard”"
         val command = CommandParser.parse(heard)
         if (command == null) {
-            setStatus("I didn't catch a command in that, sir.")
+            setStatus("I didn't catch a command in that, sir.", StatusType.ERROR)
             return
         }
         runCommand(command)
@@ -471,10 +482,10 @@ class MainActivity : AppCompatActivity() {
     private fun runCommand(command: TvCommand) {
         val tv = currentTv()
         if (tv == null) {
-            setStatus("Set the TV's IP address first, sir.")
+            setStatus("Set the TV's IP address first, sir.", StatusType.ERROR)
             return
         }
-        setStatus("Working on it…")
+        setStatus("Working on it…", StatusType.WORKING)
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 when (command) {
@@ -489,16 +500,38 @@ class MainActivity : AppCompatActivity() {
                     is TvCommand.VolumeDown -> tv.volumeDown().map { "Turning it down, sir." }
                 }
             }
-            setStatus(
-                result.getOrElse {
-                    "Couldn't reach the TV, sir. Make sure it's on and on the same WiFi."
+            result.fold(
+                onSuccess = { setStatus(it, StatusType.SUCCESS) },
+                onFailure = {
+                    setStatus(
+                        "Couldn't reach the TV, sir. Make sure it's on and on the same WiFi.",
+                        StatusType.ERROR,
+                    )
                 },
             )
         }
     }
 
-    private fun setStatus(text: String) {
+    /** How a status message should look, so it reads at a glance instead of
+     * needing to be read closely: a blue spinner while something's in
+     * flight, green for good news, red/orange for something that needs
+     * attention, and the plain neutral color the rest of the time. */
+    private enum class StatusType { IDLE, WORKING, SUCCESS, ERROR }
+
+    private fun setStatus(text: String, type: StatusType = StatusType.IDLE) {
         binding.statusText.text = text
+        binding.statusText.setTextColor(
+            ContextCompat.getColor(
+                this,
+                when (type) {
+                    StatusType.IDLE -> R.color.text_secondary
+                    StatusType.WORKING -> R.color.status_working
+                    StatusType.SUCCESS -> R.color.status_success
+                    StatusType.ERROR -> R.color.status_error
+                },
+            ),
+        )
+        binding.statusProgress.visibility = if (type == StatusType.WORKING) View.VISIBLE else View.GONE
     }
 
     override fun onPause() {

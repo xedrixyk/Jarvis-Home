@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -52,11 +53,12 @@ class JarvisWidgetProvider : AppWidgetProvider() {
         val prefs = context.getSharedPreferences("jarvis_home", Context.MODE_PRIVATE)
         val ip = prefs.getString(PREF_IP, null)
         if (ip.isNullOrEmpty()) {
-            showFeedback(context, "Set up the TV in the app first")
+            showFeedback(context, "Set up the TV in the app first", success = false)
             return
         }
         val mac = prefs.getString(PREF_MAC, null)
         val tv = TvRemote(ip, mac, context.applicationContext)
+        showFeedback(context, "Working on it…", success = null)
         val result = when (command) {
             is TvCommand.OpenApp -> tv.openApp(command.appKey)
             is TvCommand.TurnOn -> {
@@ -66,23 +68,29 @@ class JarvisWidgetProvider : AppWidgetProvider() {
             is TvCommand.TurnOff -> tv.sleepScreen()
             else -> return
         }
-        showFeedback(
-            context,
-            result.fold(
-                onSuccess = { "Done" },
-                onFailure = { "Couldn't reach the TV" },
-            ),
+        result.fold(
+            onSuccess = { showFeedback(context, "Done", success = true) },
+            onFailure = { showFeedback(context, "Couldn't reach the TV", success = false) },
         )
     }
 
     /** Briefly shows what happened in the widget's small status line, since
-     * there's no app screen open right now to show it on instead. */
-    private fun showFeedback(context: Context, message: String) {
+     * there's no app screen open right now to show it on instead. [success]
+     * colors the text to match: green for good news, red for trouble, the
+     * plain accent color while something's still in flight (null). */
+    private fun showFeedback(context: Context, message: String, success: Boolean?) {
         val appWidgetManager = AppWidgetManager.getInstance(context)
         val widgetIds = appWidgetManager.getAppWidgetIds(ComponentName(context, JarvisWidgetProvider::class.java))
+        val colorRes = when (success) {
+            true -> R.color.status_success
+            false -> R.color.status_error
+            null -> R.color.status_working
+        }
+        val color = ContextCompat.getColor(context, colorRes)
         for (id in widgetIds) {
             val views = buildViews(context)
             views.setTextViewText(R.id.widgetStatus, message)
+            views.setTextColor(R.id.widgetStatus, color)
             appWidgetManager.updateAppWidget(id, views)
         }
     }
