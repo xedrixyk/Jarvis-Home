@@ -141,6 +141,13 @@ class MainActivity : AppCompatActivity() {
         speechRecognizer?.destroy()
         val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
         speechRecognizer = recognizer
+        // Once a partial guess already spells out a real command (e.g. "open
+        // netflix"), there's no reason to keep waiting for the recognizer to
+        // decide you've finished talking - that wait is the single biggest
+        // thing making voice commands feel slow. This flag stops it from
+        // also acting a second time when the final result comes in right
+        // after.
+        var handledAlready = false
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { setStatus(getString(R.string.listening)) }
             override fun onBeginningOfSpeech() {}
@@ -148,20 +155,33 @@ class MainActivity : AppCompatActivity() {
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onError(error: Int) {
-                setStatus(getString(R.string.tap_and_speak))
+                if (!handledAlready) setStatus(getString(R.string.tap_and_speak))
             }
             override fun onResults(results: Bundle?) {
+                if (handledAlready) return
                 val heard = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull().orEmpty()
+                handledAlready = true
                 handleHeardText(heard)
             }
-            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {
+                if (handledAlready) return
+                val guess = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull().orEmpty()
+                if (guess.isNotBlank() && CommandParser.parse(guess) != null) {
+                    handledAlready = true
+                    recognizer.stopListening()
+                    handleHeardText(guess)
+                }
+            }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
         recognizer.startListening(intent)
     }

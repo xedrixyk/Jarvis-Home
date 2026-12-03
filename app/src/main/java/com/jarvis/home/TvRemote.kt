@@ -6,6 +6,7 @@ import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Talks to the Android TV over your home WiFi, the same way a computer
@@ -40,7 +41,8 @@ class TvRemote(hostInput: String, private val macAddress: String?, context: Cont
 
     /** The well-known package name for each streaming app, on a typical
      * Android TV / Google TV box. Some manufacturers rename these slightly;
-     * [findPackage] below double-checks what's actually installed. */
+     * [findPackage] below double-checks what's actually installed - but
+     * only the very first time per TV per app, see [resolvedPackages]. */
     private val knownPackages = mapOf(
         "netflix" to listOf("com.netflix.ninja", "com.netflix.mediaclient"),
         "youtube" to listOf("com.google.android.youtube.tv", "com.google.android.youtube"),
@@ -70,7 +72,10 @@ class TvRemote(hostInput: String, private val macAddress: String?, context: Cont
 
     /** Runs one shell command on the TV and returns its text output. A
      * short-lived, single-use stream per command is simpler and more
-     * reliable than keeping one open the whole time the app is running. */
+     * reliable than keeping one open the whole time the app is running -
+     * this only costs a few milliseconds once the connection itself is
+     * already up (see [ensureConnected]), since it reuses that same
+     * connection instead of reconnecting from scratch. */
     @Throws(IOException::class)
     private fun shell(command: String): String {
         try {
@@ -95,8 +100,15 @@ class TvRemote(hostInput: String, private val macAddress: String?, context: Cont
         false
     }
 
-    /** Finds which of an app's possible package names is actually on the TV. */
-    private fun findPackage(candidates: List<String>): String? {
+    /** Finds which of an app's possible package names is actually on the
+     * TV, the slow way - by asking the TV to list every single package it
+     * has installed and checking which of our candidates shows up. This
+     * used to run before every single "open Netflix" command, which made
+     * launching an app feel sluggish: listing hundreds of packages over
+     * WiFi just to find one name takes a real, noticeable moment. Now it
+     * only runs once per app per TV per time the app is open - see
+     * [resolvedPackages] in [openApp]. */
+    private fun findPackage(candidates: List<String>): String {
         val installed = shell("pm list packages")
         return candidates.firstOrNull { installed.contains(it) } ?: candidates.first()
     }
@@ -104,7 +116,8 @@ class TvRemote(hostInput: String, private val macAddress: String?, context: Cont
     fun openApp(appKey: String): Result<Unit> = runCatching {
         val candidates = knownPackages[appKey]
             ?: throw IllegalArgumentException("Unknown app: $appKey")
-        val pkg = findPackage(candidates)
+        val cacheKey = "$host:$appKey"
+        val pkg = resolvedPackages.getOrPut(cacheKey) { findPackage(candidates) }
         shell("monkey -p $pkg -c android.intent.category.LAUNCHER 1")
         Unit
     }
@@ -151,5 +164,11 @@ class TvRemote(hostInput: String, private val macAddress: String?, context: Cont
 
     companion object {
         private const val ADB_PORT = 5555
+
+        /** Remembers which exact package name each app turned out to be,
+         * per TV, for as long as the app stays open - so the slow "list
+         * every package" lookup only ever runs once per app per TV, not on
+         * every single tap or voice command. */
+        private val resolvedPackages = ConcurrentHashMap<String, String>()
     }
 }
