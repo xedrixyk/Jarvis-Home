@@ -14,4 +14,5 @@
     <string name="stop_wake_listening">Stop listening for \"Jarvis\"</string>
     <string name="wake_word_idle">Listening for \"Jarvis\"…</string>
     <string name="wake_word_heard">Yes, sir?</string>
+    <string name="widget_description">Quick controls for your TV, right on the home screen</string>
 </resources>
