@@ -6,7 +6,10 @@
     <string name="tv_pairing_port_hint">Pairing port, from "Pair device with pairing code" on the TV</string>
     <string name="tv_pairing_code_hint">6-digit pairing code from that same TV screen</string>
     <string name="pair_button">Pair with TV (one-time only)</string>
+    <string name="saved_tvs_label">Saved TVs - switches on its own by WiFi</string>
+    <string name="tv_label_hint">Name for this TV, e.g. Living room</string>
     <string name="save">Save</string>
+    <string name="forget_tv">Forget this TV</string>
     <string name="tap_and_speak">Tap the mic and speak</string>
     <string name="listening">Listening…</string>
     <string name="not_connected">Not connected to the TV yet</string>

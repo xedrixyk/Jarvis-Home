@@ -4,10 +4,14 @@ import android.Manifest
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -54,6 +58,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** The TVs saved so far, in the same order shown in the dropdown - the
+     * last slot in that dropdown is always "+ Add new TV", which isn't one
+     * of these. */
+    private var profiles: List<TvProfile> = emptyList()
+
+    /** The WiFi network of whichever saved TV is currently selected, or null
+     * while the "+ Add new TV" slot is selected (meaning: whatever gets
+     * saved next should be keyed to the WiFi you're on right now). */
+    private var selectedProfileSsid: String? = null
+
+    private var pendingLocationAction: (() -> Unit)? = null
+
+    private val requestLocationPermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val action = pendingLocationAction
+        pendingLocationAction = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            setStatus(
+                "Can't tell which WiFi network this is without location access, sir - " +
+                    "you can still pick the TV by hand below.",
+            )
+        }
+    }
+
+    /** Runs [action] right away if location access is already granted (this
+     * is what Android requires to read the current WiFi network's name),
+     * otherwise asks for it first and runs [action] once it's answered. */
+    private fun ensureLocationPermission(action: () -> Unit) {
+        val hasPermission = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasPermission) {
+            action()
+        } else {
+            pendingLocationAction = action
+            requestLocationPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
+    /** The WiFi network name this phone is currently connected to, or null
+     * if that can't be told right now (no permission, not on WiFi, etc). */
+    @Suppress("DEPRECATION")
+    private fun currentSsid(): String? {
+        val wifiManager = applicationContext
+            .getSystemService(WIFI_SERVICE) as? WifiManager ?: return null
+        val ssid = wifiManager.connectionInfo?.ssid?.trim('"')
+        return ssid?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -63,7 +119,18 @@ class MainActivity : AppCompatActivity() {
         binding.tvIpInput.setText(prefs.getString(PREF_IP, ""))
         binding.tvMacInput.setText(prefs.getString(PREF_MAC, ""))
 
+        binding.tvProfileSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                onProfileSelected(position)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        val migratedSsid = migrateLegacySingleTvIfNeeded()
+        reloadProfilesIntoSpinner(selectSsid = migratedSsid ?: currentSsid())
+
         binding.saveButton.setOnClickListener { saveSettingsAndCheck() }
+        binding.forgetButton.setOnClickListener { forgetSelectedTv() }
         binding.pairButton.setOnClickListener { onPairTapped() }
         binding.micButton.setOnClickListener { onMicTapped() }
         binding.wakeToggleButton.setOnClickListener { onWakeToggleTapped() }
@@ -78,7 +145,14 @@ class MainActivity : AppCompatActivity() {
         binding.volumeDownButton.setOnClickListener { runCommand(TvCommand.VolumeDown) }
 
         if (showCrashIfAny()) return
-        if (currentTv() != null) checkConnection()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Someone may have walked into a different room (or house) with a
+        // saved TV since this screen was last open - catch up automatically
+        // rather than making them pick it by hand every time.
+        if (profiles.isNotEmpty()) ensureLocationPermission { autoSelectByWifi() }
     }
 
     /** If the app crashed last time it ran, shows what went wrong right on
@@ -102,11 +176,99 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveSettingsAndCheck() {
-        prefs.edit()
-            .putString(PREF_IP, binding.tvIpInput.text?.toString()?.trim())
-            .putString(PREF_MAC, binding.tvMacInput.text?.toString()?.trim())
-            .apply()
+        val ip = binding.tvIpInput.text?.toString()?.trim().orEmpty()
+        if (ip.isEmpty()) {
+            setStatus("Enter the TV's IP address first, sir.")
+            return
+        }
+        val mac = binding.tvMacInput.text?.toString()?.trim()
+        val label = binding.tvLabelInput.text?.toString()?.trim().orEmpty().ifBlank { "My TV" }
+
+        // Editing an already-saved TV keeps its existing WiFi network, even
+        // if you're tweaking it from somewhere else right now. Adding a new
+        // one keys it to whichever network this phone is on at this moment
+        // - which only makes sense if you're actually on that TV's WiFi.
+        val ssid = selectedProfileSsid ?: currentSsid()
+        if (ssid == null) {
+            setStatus(
+                "Couldn't tell which WiFi network this is, sir - connect to the TV's WiFi " +
+                    "first (and allow location access) so it can be told apart from your others.",
+            )
+            return
+        }
+
+        TvProfileStore.upsert(this, TvProfile(label, ssid, ip, mac?.takeIf { it.isNotBlank() }))
+        prefs.edit().putString(PREF_IP, ip).putString(PREF_MAC, mac).apply()
+        selectedProfileSsid = ssid
+        reloadProfilesIntoSpinner(selectSsid = ssid)
         checkConnection()
+    }
+
+    private fun forgetSelectedTv() {
+        val ssid = selectedProfileSsid
+        if (ssid == null) {
+            setStatus("Nothing selected to forget, sir.")
+            return
+        }
+        TvProfileStore.remove(this, ssid)
+        reloadProfilesIntoSpinner(selectSsid = null)
+        setStatus("Forgot that TV, sir.")
+    }
+
+    /** One-time move for anyone who already had a single TV saved before
+     * saved-TVs-by-WiFi existed: turns that into the first entry in the new
+     * list instead of silently losing it. Returns the WiFi network it was
+     * filed under, so the caller can select it right away. */
+    private fun migrateLegacySingleTvIfNeeded(): String? {
+        if (TvProfileStore.load(this).isNotEmpty()) return null
+        val ip = prefs.getString(PREF_IP, null)?.trim()
+        if (ip.isNullOrEmpty()) return null
+        val mac = prefs.getString(PREF_MAC, null)
+        val ssid = currentSsid() ?: "default"
+        TvProfileStore.upsert(this, TvProfile("My TV", ssid, ip, mac?.takeIf { it.isNotBlank() }))
+        return ssid
+    }
+
+    /** Refills the dropdown from what's saved, and selects [selectSsid] if
+     * given and still there - otherwise lands on "+ Add new TV". */
+    private fun reloadProfilesIntoSpinner(selectSsid: String?) {
+        profiles = TvProfileStore.load(this)
+        val labels = profiles.map { "${it.label} (${it.ssid})" } + ADD_NEW_TV_LABEL
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        binding.tvProfileSpinner.adapter = adapter
+        val index = selectSsid?.let { ssid -> profiles.indexOfFirst { it.ssid == ssid } } ?: -1
+        binding.tvProfileSpinner.setSelection(if (index >= 0) index else profiles.size)
+    }
+
+    private fun onProfileSelected(position: Int) {
+        if (position < profiles.size) {
+            val profile = profiles[position]
+            selectedProfileSsid = profile.ssid
+            binding.tvLabelInput.setText(profile.label)
+            binding.tvIpInput.setText(profile.ip)
+            binding.tvMacInput.setText(profile.mac.orEmpty())
+            prefs.edit().putString(PREF_IP, profile.ip).putString(PREF_MAC, profile.mac).apply()
+            checkConnection()
+        } else {
+            // "+ Add new TV"
+            selectedProfileSsid = null
+            binding.tvLabelInput.setText("")
+            binding.tvIpInput.setText("")
+            binding.tvMacInput.setText("")
+            setStatus("Enter the new TV's details and tap Save, sir.")
+        }
+    }
+
+    /** If the WiFi network this phone is on right now matches one of the
+     * saved TVs and it isn't already selected, switches to it. Does
+     * nothing if it can't tell what network this is, or nothing matches. */
+    private fun autoSelectByWifi() {
+        val ssid = currentSsid() ?: return
+        val index = profiles.indexOfFirst { it.ssid == ssid }
+        if (index >= 0 && binding.tvProfileSpinner.selectedItemPosition != index) {
+            binding.tvProfileSpinner.setSelection(index)
+        }
     }
 
     private fun checkConnection() {
@@ -355,5 +517,6 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val PREF_IP = "tv_ip"
         private const val PREF_MAC = "tv_mac"
+        private const val ADD_NEW_TV_LABEL = "+ Add new TV"
     }
 }
