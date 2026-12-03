@@ -49,6 +49,8 @@ class MainActivity : AppCompatActivity() {
         binding.primeButton.setOnClickListener { runCommand(TvCommand.OpenApp("primevideo", "Prime Video")) }
         binding.powerOnButton.setOnClickListener { runCommand(TvCommand.TurnOn) }
         binding.powerOffButton.setOnClickListener { runCommand(TvCommand.TurnOff) }
+        binding.volumeUpButton.setOnClickListener { runCommand(TvCommand.VolumeUp) }
+        binding.volumeDownButton.setOnClickListener { runCommand(TvCommand.VolumeDown) }
 
         if (showCrashIfAny()) return
         if (currentTv() != null) checkConnection()
@@ -213,6 +215,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     is TvCommand.TurnOff -> tv.sleepScreen().map { "Putting the TV to sleep, sir." }
                     is TvCommand.GoHome -> tv.goHome().map { "Done, sir." }
+                    is TvCommand.VolumeUp -> tv.volumeUp().map { "Turning it up, sir." }
+                    is TvCommand.VolumeDown -> tv.volumeDown().map { "Turning it down, sir." }
                 }
             }
             setStatus(

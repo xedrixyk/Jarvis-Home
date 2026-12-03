@@ -5,6 +5,8 @@ sealed class TvCommand {
     object TurnOn : TvCommand()
     object TurnOff : TvCommand()
     object GoHome : TvCommand()
+    object VolumeUp : TvCommand()
+    object VolumeDown : TvCommand()
     data class OpenApp(val appKey: String, val label: String) : TvCommand()
 }
 
@@ -24,6 +26,15 @@ object CommandParser {
         "matikan", "matiin",
     )
     private val homeWords = listOf("go home", "home screen", "ke beranda", "ke home")
+
+    private val volumeUpWords = listOf(
+        "volume up", "turn up the volume", "turn it up", "louder", "turn the volume up",
+        "volume naik", "kencangkan", "kencangin", "besarkan volume", "naikkan volume",
+    )
+    private val volumeDownWords = listOf(
+        "volume down", "turn down the volume", "turn it down", "quieter", "softer",
+        "turn the volume down", "kecilkan volume", "kecilin", "volume turun",
+    )
 
     private val apps = listOf(
         Triple("netflix", "Netflix", listOf("netflix", "netflik", "netfliks")),
@@ -54,6 +65,8 @@ object CommandParser {
             }
         }
 
+        if (volumeUpWords.any { text.contains(it) }) return TvCommand.VolumeUp
+        if (volumeDownWords.any { text.contains(it) }) return TvCommand.VolumeDown
         if (turnOffWords.any { text.contains(it) }) return TvCommand.TurnOff
         if (turnOnWords.any { text.contains(it) }) return TvCommand.TurnOn
         if (homeWords.any { text.contains(it) }) return TvCommand.GoHome

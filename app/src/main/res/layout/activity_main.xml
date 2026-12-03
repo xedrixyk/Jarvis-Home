@@ -127,7 +127,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
             android:columnCount="2"
-            android:rowCount="3">
+            android:rowCount="4">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/netflixButton"
@@ -182,6 +182,24 @@
                 android:layout_columnWeight="1"
                 android:layout_margin="4dp"
                 android:text="Turn off" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/volumeDownButton"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_columnWeight="1"
+                android:layout_margin="4dp"
+                android:text="Volume −" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/volumeUpButton"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_columnWeight="1"
+                android:layout_margin="4dp"
+                android:text="Volume +" />
         </GridLayout>
 
     </LinearLayout>

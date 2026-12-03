@@ -140,6 +140,16 @@ class TvRemote(hostInput: String, private val macAddress: String?, context: Cont
         Unit
     }
 
+    fun volumeUp(): Result<Unit> = runCatching {
+        shell("input keyevent KEYCODE_VOLUME_UP")
+        Unit
+    }
+
+    fun volumeDown(): Result<Unit> = runCatching {
+        shell("input keyevent KEYCODE_VOLUME_DOWN")
+        Unit
+    }
+
     /** Sends a "magic packet" that some Android TVs listen for even while
      * fully powered off, to turn themselves back on over WiFi. This only
      * works if the TV has a setting like "Quick start," "Networked
