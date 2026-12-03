@@ -113,6 +113,14 @@
             android:textSize="18sp"
             app:cornerRadius="40dp" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/wakeToggleButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/start_wake_listening" />
+
         <TextView
             android:id="@+id/heardText"
             android:layout_width="match_parent"

@@ -74,3 +74,27 @@ object CommandParser {
         return null
     }
 }
+
+/**
+ * Recognises "Jarvis" (plus the misheard spellings speech recognition tends
+ * to produce) at the start of something you said, for wake-word listening.
+ */
+object WakeWord {
+
+    private val aliases = listOf("jarvis", "jarfis", "jervis", "jarvish", "jarbis", "jarvi")
+
+    /** Null if the wake word isn't there at all. Otherwise, whatever you said
+     * right after it - which is often nothing, if you just said "Jarvis" on
+     * its own and are about to follow up with the actual command. */
+    fun strip(rawText: String): String? {
+        val text = rawText.lowercase().trim()
+        for (alias in aliases) {
+            if (text == alias) return ""
+            val withHey = "hey $alias"
+            if (text == withHey) return ""
+            if (text.startsWith("$withHey ")) return text.removePrefix("$withHey ").trim()
+            if (text.startsWith("$alias ")) return text.removePrefix("$alias ").trim()
+        }
+        return null
+    }
+}

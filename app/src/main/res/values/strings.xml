@@ -10,4 +10,8 @@
     <string name="tap_and_speak">Tap the mic and speak</string>
     <string name="listening">Listening…</string>
     <string name="not_connected">Not connected to the TV yet</string>
+    <string name="start_wake_listening">Listen for \"Jarvis\"</string>
+    <string name="stop_wake_listening">Stop listening for \"Jarvis\"</string>
+    <string name="wake_word_idle">Listening for \"Jarvis\"…</string>
+    <string name="wake_word_heard">Yes, sir?</string>
 </resources>
